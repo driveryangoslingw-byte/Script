@@ -3,7 +3,7 @@ on:
   push:
     branches: [map-ah-seller-build]
     paths:
-      - MapAHSeller_source.tar.xz
+      - MapAHSeller_1.2.0_source.tar.xz
       - .github/workflows/build-map-ah-seller.yml
   workflow_dispatch:
 jobs:
@@ -18,13 +18,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-      - name: Unpack sources
-        run: tar -xJf MapAHSeller_source.tar.xz
+      - name: Unpack v1.2.0 sources
+        run: tar -xJf MapAHSeller_1.2.0_source.tar.xz
       - name: Build Fabric mod
         run: gradle --project-dir MapAHSeller build --no-daemon
       - name: Upload playable JAR
         uses: actions/upload-artifact@v4
         with:
-          name: Map-AH-Seller-1.21.1
-          path: MapAHSeller/build/libs/map-ah-seller-1.0.0.jar
+          name: Map-AH-Seller-1.2.0
+          path: MapAHSeller/build/libs/map-ah-seller-1.2.0.jar
           if-no-files-found: error

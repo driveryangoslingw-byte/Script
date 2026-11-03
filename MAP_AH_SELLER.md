@@ -1,11 +1,18 @@
 # Map AH Seller — Fabric 1.21.1
 
-Minecraft Java client mod. Automates selling one normal empty map (`minecraft:map`) at a time with `/ah sell 34k`, checks confirmation menu, and stops on unexpected states.
+**Latest: 1.2.0** — slower inventory clicks and a longer adjustable cooldown.
 
-**O:** control panel, **F8:** start, **F9:** stop.
+- Places exactly one empty map (`minecraft:map`) in hotbar slot 9; refuses to sell stacks.
+- Inventory clicks spaced by at least 1.5 seconds.
+- Waits 2 seconds after selecting the map before `/ah sell 34k`.
+- Waits for a valid confirmation menu, then checks the green button.
+- Waits for the map to disappear and the menu to close before next sale.
+- **10-second** default cooldown after each verified sale. Choose 6, 10 or 15 seconds in the in-game O menu while stopped.
+- Start: F8; Stop: F9; Menu: O.
+- Stops instead of retrying if server does not respond as expected.
 
-All source files are inside [MapAHSeller_source.tar.xz](MapAHSeller_source.tar.xz). The GitHub Actions workflow extracts them, builds the mod, and uploads the playable JAR as an artifact.
+[**Download compiled mod JAR from the latest GitHub Actions build**](../../actions/workflows/build-map-ah-seller.yml)
 
-Workflow: [Build Map AH Seller](../../actions/workflows/build-map-ah-seller.yml).
+Sources: [MapAHSeller_1.2.0_source.tar.xz](MapAHSeller_1.2.0_source.tar.xz).
 
-Installation: Fabric Loader + Fabric API for Minecraft 1.21.1. Test with one map; not validated on this server. The auction confirmation must use a three-row GUI with confirmation at slot 15 (zero-based).
+Requires Minecraft Java 1.21.1, Fabric Loader and Fabric API. Not tested on your particular server; start with one map.
