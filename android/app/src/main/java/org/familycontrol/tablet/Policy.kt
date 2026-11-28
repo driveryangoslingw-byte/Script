@@ -39,7 +39,7 @@ object Policy {
  private fun blocked(c:Context,p:String):Boolean=if(Build.VERSION.SDK_INT>=24)dpm(c).isPackageSuspended(admin(c),p)else dpm(c).isApplicationHidden(admin(c),p)
  private fun change(c:Context,p:String,want:Boolean):Boolean=if(Build.VERSION.SDK_INT>=24)dpm(c).setPackagesSuspended(admin(c),arrayOf(p),want).isEmpty() else dpm(c).setApplicationHidden(admin(c),p,want)||blocked(c,p)==want
  private fun allowed(c:Context,p:String):Boolean {
-  val info=entries(c).firstOrNull{it.activityInfo.packageName==p}?.activityInfo?.applicationInfo?:return Build.VERSION.SDK_INT<24&&cache(c).has(p)&&try{blocked(c,p)}catch(_:Exception){false}
+  val info=entries(c).firstOrNull{it.activityInfo.packageName==p}?.activityInfo?.applicationInfo?:return JSONObject(prefs(c).getString("eligible","{}")?:"{}").has(p)&&try{blocked(c,p)}catch(_:Exception){false}
   // Do not suspend system components, Tailscale, or this controller.
   return p!=c.packageName&&p!="com.tailscale.ipn"&&p!="com.wireguard.android"&&p!="org.familycontrol.tablet"&&info.flags and ApplicationInfo.FLAG_SYSTEM==0&&info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP==0
  }
@@ -139,7 +139,7 @@ object Policy {
   else {val keep=JSONObject();failed.forEach{keep.put(it,JSONObject())};store(c,keep)}
   return failed
  }
- fun status(c:Context):JSONObject{
+ @Synchronized fun status(c:Context):JSONObject{
   val apps=JSONArray();val usage=used(c);val known=cache(c);val visible=mutableSetOf<String>()
   for(e in entries(c)){
    val p=e.activityInfo.packageName;visible.add(p)

@@ -39,7 +39,7 @@ object LocalWorker {
  }
 }
 class LocalJob:JobService(){
- override fun onStartJob(p:JobParameters):Boolean{Thread{try{Policy.apply(this)}finally{jobFinished(p,false)}}.start();return true}
+ override fun onStartJob(p:JobParameters):Boolean{Thread{try{Policy.apply(this)}catch(_:Exception){}finally{jobFinished(p,false)}}.start();return true}
  override fun onStopJob(p:JobParameters)=true
 }
 fun startVisible(c:Context,i:Intent){if(Build.VERSION.SDK_INT>=26)c.startForegroundService(i)else c.startService(i)}
@@ -141,6 +141,7 @@ class ShareService:Service(){
  }
  private val orientationCheck=object:Runnable{override fun run(){
   if(!sharing)return
+  if(!androidx.core.app.NotificationManagerCompat.from(this@ShareService).areNotificationsEnabled()){stopSelf();return}
   try{val current=screenRotation();if(current!=rotation){
    rotation=current;val metrics=screenMetrics();val scale=minOf(1.0,resolution.toDouble()/minOf(metrics.widthPixels,metrics.heightPixels))
    width=(metrics.widthPixels*scale).toInt().coerceAtLeast(2);height=(metrics.heightPixels*scale).toInt().coerceAtLeast(2)

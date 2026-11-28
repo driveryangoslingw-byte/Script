@@ -37,7 +37,7 @@ class MainActivity:Activity(){
   val sizes=Spinner(this);sizes.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("480p","720p","1080p"));sizes.setSelection(1);sizes.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{override fun onNothingSelected(p:android.widget.AdapterView<*>?){};override fun onItemSelected(p:android.widget.AdapterView<*>?,v:android.view.View?,position:Int,id:Long){resolution=listOf(480,720,1080)[position]}};panel.addView(sizes)
   val q=SeekBar(this);q.max=70;q.progress=35;q.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){};override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){quality=p+20}});panel.addView(label("JPEG quality"));panel.addView(q)
   button("Start screen sharing"){require(SecureLink.load(this)!=null){"Pair the tablet first"};require(LinkService.state=="Connected"){"Connect to the parent computer first"}
-   require(Build.VERSION.SDK_INT<24||(getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()){"Enable notifications before sharing"}
+   require(androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()){"Enable notifications before sharing"}
    startActivityForResult((getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).createScreenCaptureIntent(),100)
   }
   button("Stop screen sharing"){stopService(Intent(this,ShareService::class.java))}

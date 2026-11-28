@@ -47,7 +47,7 @@ public sealed class LinkServer {
  }
  public async Task Start(string address){
   if(web!=null)return;
-  if(!IPAddress.TryParse(address,out var ip)||!IsTail(ip))throw new ArgumentException("Use the computer's Tailscale IPv4 address (100.64.0.0/10).");
+  if(!IPAddress.TryParse(address,out var ip)||!IsPrivate(ip))throw new ArgumentException("Use a Tailscale or private VPN/LAN IPv4 address.");
   cert=LoadCertificate();
   var builder=WebApplication.CreateSlimBuilder();
   builder.WebHost.ConfigureKestrel(k=>{k.Limits.MaxRequestBodySize=4_000_000;k.Listen(ip,47831,o=>o.UseHttps(cert));});
