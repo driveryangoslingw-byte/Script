@@ -12,7 +12,7 @@ import android.os.*
 import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.*
-import com.journeyapps.barcodescanner.IntentIntegrator
+import com.google.zxing.integration.android.IntentIntegrator
 
 class MainActivity:Activity(){
  private lateinit var status:TextView;private lateinit var restrictions:TextView;private lateinit var panel:LinearLayout
