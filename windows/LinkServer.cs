@@ -13,14 +13,14 @@ using Microsoft.Extensions.Hosting;
 
 namespace FamilyControl;
 public record AppEntry(string Package,string Label,bool Suspended,long UsedSeconds);
-public record DeviceStatus(string Name,int Battery,bool Owner,bool Admin,bool Usage,bool Sharing,List<AppEntry> Apps);
+public record DeviceStatus(string Name,int Battery,bool Owner,bool Admin,bool Usage,bool Sharing,List<AppEntry> Apps,int Api=0,string Android="",string RestrictionMode="");
 public record Command(string Id,string Type,string Package="",int Minutes=0,string From="",string To="",bool Blocked=false);
 public record Ack(string Id,bool Ok,string Message);
 public record Poll(DeviceStatus Status,Ack? Ack);
 public record PairData(string Code);
 public record LogEntry(DateTime Time,string Text);
 public sealed class LinkServer {
- public static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FamilyControl");
+ public static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FamilyControlLegacy");
  static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
  readonly object gate=new();
  readonly string secretFile=Path.Combine(Folder,"device.bin"), certFile=Path.Combine(Folder,"tls.bin"), logFile=Path.Combine(Folder,"activity.jsonl");
@@ -30,6 +30,7 @@ public sealed class LinkServer {
  public string? Address {get;private set;} public bool Paired {get{lock(gate)return token!=null;}}
  public LinkServer(){Directory.CreateDirectory(Folder);try{if(File.Exists(secretFile))token=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(secretFile),null,DataProtectionScope.CurrentUser));}catch{token=null;}try{foreach(var l in File.ReadLines(logFile).TakeLast(500)){var e=JsonSerializer.Deserialize<LogEntry>(l,Json);if(e!=null)logs.Add(e);}}catch{}}
  public static bool IsTail(IPAddress ip){var b=ip.GetAddressBytes();return b.Length==4&&b[0]==100&&b[1]>=64&&b[1]<=127;}
+ public static bool IsPrivate(IPAddress ip){var b=ip.GetAddressBytes();return IsTail(ip)||b.Length==4&&(b[0]==10||b[0]==172&&b[1]>=16&&b[1]<=31||b[0]==192&&b[1]==168);}
  public static string FindAddress()=>NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.Name.Contains("Tailscale",StringComparison.OrdinalIgnoreCase)||n.Description.Contains("Tailscale",StringComparison.OrdinalIgnoreCase)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(a=>a.Address).FirstOrDefault(IsTail)?.ToString()??"";
  static string Secret()=>Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
  static bool Equal(string? a,string? b)=>a!=null&&b!=null&&CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a),Encoding.UTF8.GetBytes(b));
@@ -49,7 +50,7 @@ public sealed class LinkServer {
   if(!IPAddress.TryParse(address,out var ip)||!IsTail(ip))throw new ArgumentException("Use the computer's Tailscale IPv4 address (100.64.0.0/10).");
   cert=LoadCertificate();
   var builder=WebApplication.CreateSlimBuilder();
-  builder.WebHost.ConfigureKestrel(k=>{k.Limits.MaxRequestBodySize=1_500_000;k.Listen(ip,47831,o=>o.UseHttps(cert));});
+  builder.WebHost.ConfigureKestrel(k=>{k.Limits.MaxRequestBodySize=4_000_000;k.Listen(ip,47831,o=>o.UseHttps(cert));});
   var server=builder.Build();
   server.MapPost("/pair",(PairData input)=>{lock(gate){
    if(token!=null||DateTime.UtcNow>codeExpiry||!Equal(code,input.Code))return Results.Unauthorized();
@@ -64,7 +65,7 @@ public sealed class LinkServer {
   server.MapPost("/frame",async (HttpContext ctx)=>{
    lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);}
    using var ms=new MemoryStream();await ctx.Request.Body.CopyToAsync(ms,ctx.RequestAborted);
-   if(ms.Length<4||ms.Length>1_000_000)return Results.BadRequest();
+   if(ms.Length<4||ms.Length>3_500_000)return Results.BadRequest();
    var bytes=ms.ToArray();if(bytes[0]!=255||bytes[1]!=216)return Results.BadRequest();
    lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);frame=bytes;frameTime=DateTime.UtcNow;}
    return Results.Ok();

@@ -1,6 +1,13 @@
 package org.familycontrol.tablet
 
 import android.content.Context
+import android.os.Build
+import android.security.KeyPairGeneratorSpec
+import java.security.KeyPairGenerator
+import java.math.BigInteger
+import java.util.Calendar
+import javax.security.auth.x500.X500Principal
+import javax.crypto.spec.SecretKeySpec
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -21,15 +28,31 @@ data class Pairing(val url:String,val pin:String,val token:String)
 class Revoked:Exception("Pairing was revoked")
 object SecureLink {
  private const val alias="FamilyControlPairingV1"
- private fun key():SecretKey {
+ private fun key(c:Context):SecretKey {
+  if(Build.VERSION.SDK_INT<23)return legacyKey(c)
   val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
   (store.getKey(alias,null) as? SecretKey)?.let{return it}
   return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply{
    init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
   }.generateKey()
  }
+ @Suppress("DEPRECATION")
+ private fun legacyKey(c:Context):SecretKey{
+  val name=alias+"RSA";val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+  if(!store.containsAlias(name)){
+   val start=Calendar.getInstance();val end=Calendar.getInstance().apply{add(Calendar.YEAR,10)}
+   KeyPairGenerator.getInstance("RSA","AndroidKeyStore").apply{initialize(KeyPairGeneratorSpec.Builder(c).setAlias(name).setSubject(X500Principal("CN=Family Control Legacy")).setSerialNumber(BigInteger.ONE).setStartDate(start.time).setEndDate(end.time).build())}.generateKeyPair()
+  }
+  val prefs=c.getSharedPreferences("secure",0);val wrapped=prefs.getString("wrappedKey",null)
+  val cipher=Cipher.getInstance("RSA/ECB/PKCS1Padding")
+  if(wrapped!=null){cipher.init(Cipher.DECRYPT_MODE,store.getKey(name,null));return SecretKeySpec(cipher.doFinal(Base64.decode(wrapped,Base64.NO_WRAP)),"AES")}
+  val raw=ByteArray(32).also{java.security.SecureRandom().nextBytes(it)}
+  cipher.init(Cipher.ENCRYPT_MODE,store.getCertificate(name).publicKey)
+  check(prefs.edit().putString("wrappedKey",Base64.encodeToString(cipher.doFinal(raw),Base64.NO_WRAP)).commit())
+  return SecretKeySpec(raw,"AES")
+ }
  @Synchronized fun save(c:Context,p:Pairing){
-  val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key())
+  val cipher=Cipher.getInstance("AES/GCM/NoPadding");if(Build.VERSION.SDK_INT<23){val iv=ByteArray(12).also{java.security.SecureRandom().nextBytes(it)};cipher.init(Cipher.ENCRYPT_MODE,key(c),GCMParameterSpec(128,iv))}else cipher.init(Cipher.ENCRYPT_MODE,key(c))
   val bytes=JSONObject().put("url",p.url).put("pin",p.pin).put("token",p.token).toString().toByteArray()
   val encoded=Base64.encodeToString(cipher.iv+cipher.doFinal(bytes),Base64.NO_WRAP)
   check(c.getSharedPreferences("secure",0).edit().putString("pair",encoded).commit())
@@ -38,7 +61,7 @@ object SecureLink {
   val raw=c.getSharedPreferences("secure",0).getString("pair",null)
   if(raw==null)null else {
    val b=Base64.decode(raw,Base64.NO_WRAP);val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-   cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,b.copyOfRange(0,12)))
+   cipher.init(Cipher.DECRYPT_MODE,key(c),GCMParameterSpec(128,b.copyOfRange(0,12)))
    val j=JSONObject(String(cipher.doFinal(b.copyOfRange(12,b.size)),Charsets.UTF_8))
    Pairing(j.getString("url"),j.getString("pin"),j.getString("token"))
   }
@@ -48,7 +71,7 @@ object SecureLink {
  fun validate(p:Pairing){
   val u=URL(p.url);val nums=u.host.split(".").map{it.toIntOrNull()?:-1}
   require(u.protocol=="https"&&u.port==47831&&u.path.isEmpty()&&u.userInfo==null&&u.query==null&&u.ref==null)
-  require(nums.size==4&&nums[0]==100&&nums[1] in 64..127&&nums.all{it in 0..255})
+  require(nums.size==4&&nums.all{it in 0..255}&&((nums[0]==100&&nums[1] in 64..127)||nums[0]==10||(nums[0]==172&&nums[1] in 16..31)||(nums[0]==192&&nums[1]==168)))
   require(p.pin.matches(Regex("[A-Fa-f0-9]{64}")))
  }
  fun parseQr(raw:String):Pairing {

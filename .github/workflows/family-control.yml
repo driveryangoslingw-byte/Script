@@ -1,9 +1,9 @@
-name: Build Family Control
+name: Build Family Control Legacy
 on:
   push:
-    branches: [family-control]
+    branches: [family-control-legacy]
   pull_request:
-    branches: [family-control-build-base]
+    branches: [family-control-legacy-build-base]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
         run: dotnet publish windows/FamilyControl.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/windows
       - uses: actions/upload-artifact@v4
         with:
-          name: FamilyControl-Windows-x64
+          name: FamilyControl-Legacy-Windows-x64
           path: dist/windows/
   android:
     runs-on: ubuntu-latest
@@ -46,7 +46,7 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: FamilyControl-Android
+          name: FamilyControl-Legacy-Android
           path: android/app/build/outputs/apk/debug/app-debug.apk
       - name: Android lint (required quality check)
         working-directory: android
