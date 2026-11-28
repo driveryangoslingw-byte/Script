@@ -2,6 +2,8 @@ name: Build Family Control
 on:
   push:
     branches: [family-control]
+  pull_request:
+    branches: [family-control-build-base]
   workflow_dispatch:
 permissions:
   contents: read
