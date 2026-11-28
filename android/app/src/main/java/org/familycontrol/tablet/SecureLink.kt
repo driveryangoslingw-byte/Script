@@ -83,8 +83,8 @@ object SecureLink {
   val token=result.getString("token");require(token.matches(Regex("[A-Fa-f0-9]{64}")))
   return qr.copy(token=token).also{save(c,it)}
  }
- fun post(p:Pairing,path:String,body:ByteArray,auth:Boolean=true,content:String="application/json"):ByteArray {
-  validate(p);require(path in listOf("/pair","/poll","/frame"))
+ fun post(p:Pairing,path:String,body:ByteArray,auth:Boolean=true,content:String="application/json",streamId:String?=null):ByteArray {
+  validate(p);require(path in listOf("/pair","/poll","/frame","/video"))
   val host=URL(p.url).host
   val trust=object:X509TrustManager{
    override fun getAcceptedIssuers():Array<X509Certificate> = emptyArray()
@@ -103,6 +103,7 @@ object SecureLink {
    conn.hostnameVerifier=javax.net.ssl.HostnameVerifier{h,session->h==host&&try{val cert=session.peerCertificates[0] as X509Certificate;hex(MessageDigest.getInstance("SHA-256").digest(cert.encoded)).equals(p.pin,true)}catch(_:Exception){false}}
    conn.instanceFollowRedirects=false;conn.connectTimeout=6000;conn.readTimeout=6000;conn.requestMethod="POST";conn.doOutput=true
    conn.setRequestProperty("Content-Type",content)
+   if(streamId!=null)conn.setRequestProperty("X-Stream-Id",streamId)
    if(auth)conn.setRequestProperty("Authorization","Bearer "+p.token)
    conn.setFixedLengthStreamingMode(body.size);conn.outputStream.use{it.write(body)}
    val status=conn.responseCode

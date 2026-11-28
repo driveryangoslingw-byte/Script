@@ -26,7 +26,9 @@ public sealed class LinkServer {
  readonly string secretFile=Path.Combine(Folder,"device.bin"), certFile=Path.Combine(Folder,"tls.bin"), logFile=Path.Combine(Folder,"activity.jsonl");
  string? token, code; DateTime codeExpiry; readonly List<Command> pending=new(); readonly List<LogEntry> logs=new();
  DeviceStatus? status; DateTime seen; byte[]? frame; DateTime frameTime;
- WebApplication? web; X509Certificate2? cert;
+ WebApplication? web; X509Certificate2? cert; H264Decoder? decoder; string? streamId;
+ readonly string? ffmpeg=H264Decoder.Executable(); public bool HardwareDecodeAvailable=>ffmpeg!=null;
+ void StopDecoder(){var d=decoder;decoder=null;streamId=null;d?.Dispose();}
  public string? Address {get;private set;} public bool Paired {get{lock(gate)return token!=null;}}
  public LinkServer(){Directory.CreateDirectory(Folder);try{if(File.Exists(secretFile))token=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(secretFile),null,DataProtectionScope.CurrentUser));}catch{token=null;}try{foreach(var l in File.ReadLines(logFile).TakeLast(500)){var e=JsonSerializer.Deserialize<LogEntry>(l,Json);if(e!=null)logs.Add(e);}}catch{}}
  public static bool IsTail(IPAddress ip){var b=ip.GetAddressBytes();return b.Length==4&&b[0]==100&&b[1]>=64&&b[1]<=127;}
@@ -58,24 +60,36 @@ public sealed class LinkServer {
   }});
   server.MapPost("/poll",(HttpContext ctx,Poll input)=>{lock(gate){
    if(!Authorized(ctx))return Results.Unauthorized();
-   status=input.Status;seen=DateTime.UtcNow;if(!status.Sharing)frame=null;
+   status=input.Status;seen=DateTime.UtcNow;if(!status.Sharing){frame=null;StopDecoder();}
    if(input.Ack!=null){var c=pending.FirstOrDefault(x=>x.Id==input.Ack.Id);if(c!=null){pending.Remove(c);AddLog(c.Type+" "+c.Package+": "+(input.Ack.Ok?"OK ":"FAILED ")+input.Ack.Message);}}
-   return Results.Json(new{command=pending.FirstOrDefault()},Json);
+   return Results.Json(new{command=pending.FirstOrDefault(),h264=HardwareDecodeAvailable},Json);
   }});
   server.MapPost("/frame",async (HttpContext ctx)=>{
    lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);}
    using var ms=new MemoryStream();await ctx.Request.Body.CopyToAsync(ms,ctx.RequestAborted);
    if(ms.Length<4||ms.Length>3_500_000)return Results.BadRequest();
    var bytes=ms.ToArray();if(bytes[0]!=255||bytes[1]!=216)return Results.BadRequest();
-   lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);frame=bytes;frameTime=DateTime.UtcNow;}
+   lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);StopDecoder();frame=bytes;frameTime=DateTime.UtcNow;}
    return Results.Ok();
+  });
+  server.MapPost("/video",async (HttpContext ctx)=>{
+   lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);if(ffmpeg==null)return Results.StatusCode(415);}
+   var id=ctx.Request.Headers["X-Stream-Id"].ToString();if(!Guid.TryParse(id,out _))return Results.BadRequest();
+   using var ms=new MemoryStream();await ctx.Request.Body.CopyToAsync(ms,ctx.RequestAborted);if(ms.Length<4||ms.Length>3_500_000)return Results.BadRequest();
+   var bytes=ms.ToArray();
+   lock(gate){if(!Authorized(ctx))return Results.Unauthorized();if(status?.Sharing!=true)return Results.StatusCode(409);
+    try{
+     if(streamId!=id||decoder?.Alive!=true){StopDecoder();streamId=id;decoder=new H264Decoder(ffmpeg!,jpg=>{lock(gate){if(streamId==id&&status?.Sharing==true&&token!=null){frame=jpg;frameTime=DateTime.UtcNow;}}});}
+     return decoder.Push(bytes)?Results.Ok():Results.StatusCode(503);
+    }catch{StopDecoder();return Results.StatusCode(503);}
+   }
   });
   await server.StartAsync();web=server;Address=address;AddLog("Listening on Tailscale");
  }
  bool Authorized(HttpContext ctx)=>Equal("Bearer "+token,ctx.Request.Headers.Authorization.ToString())&&token!=null;
  public string NewPair(){lock(gate){if(cert==null||Address==null)throw new InvalidOperationException("Start the listener first.");if(token!=null)throw new InvalidOperationException("Revoke current pairing first.");code=Secret();codeExpiry=DateTime.UtcNow.AddMinutes(5);return JsonSerializer.Serialize(new{url="https://"+Address+":47831",pin=Convert.ToHexString(SHA256.HashData(cert.RawData)),code},Json);}}
- public void Revoke(){lock(gate){token=null;code=null;pending.Clear();status=null;frame=null;seen=default;SaveToken();AddLog("Pairing revoked");}}
+ public void Revoke(){lock(gate){token=null;code=null;pending.Clear();status=null;frame=null;StopDecoder();seen=default;SaveToken();AddLog("Pairing revoked");}}
  public void Enqueue(Command command){lock(gate){if(token==null||DateTime.UtcNow-seen>TimeSpan.FromSeconds(20))throw new InvalidOperationException("Tablet is offline.");if(pending.Count>=30)throw new InvalidOperationException("Command queue full.");pending.Add(command);AddLog("Queued: "+command.Type+" "+command.Package);}}
- public (DeviceStatus? Status,bool Online,byte[]? Frame,LogEntry[] Logs) Snapshot(){lock(gate){bool online=DateTime.UtcNow-seen<TimeSpan.FromSeconds(20);return(status,online,online&&DateTime.UtcNow-frameTime<TimeSpan.FromSeconds(6)?frame:null,logs.ToArray());}}
+ public (DeviceStatus? Status,bool Online,byte[]? Frame,LogEntry[] Logs) Snapshot(){lock(gate){bool online=DateTime.UtcNow-seen<TimeSpan.FromSeconds(20);if(!online)StopDecoder();return(status,online,online&&DateTime.UtcNow-frameTime<TimeSpan.FromSeconds(6)?frame:null,logs.ToArray());}}
  void AddLog(string message){lock(gate){var entry=new LogEntry(DateTime.Now,message);logs.Add(entry);if(logs.Count>500)logs.RemoveAt(0);try{File.AppendAllText(logFile,JsonSerializer.Serialize(entry,Json)+"\n");}catch{}}}
 }

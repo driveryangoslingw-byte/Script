@@ -52,7 +52,7 @@ class Boot:BroadcastReceiver(){
  }
 }
 class LinkService:Service(){
- companion object{@Volatile var state="Disconnected"}
+ companion object{@Volatile var state="Disconnected";@Volatile var hardwareAvailable=false}
  @Volatile private var running=false
  private var thread:Thread?=null
  override fun onBind(i:Intent?)=null
@@ -71,7 +71,7 @@ class LinkService:Service(){
      Policy.apply(this)
      val req=JSONObject().put("status",Policy.status(this)).put("ack",last?:JSONObject.NULL)
      val result=JSONObject(String(SecureLink.post(pairing,"/poll",req.toString().toByteArray()),Charsets.UTF_8))
-     state="Connected"
+     state="Connected";hardwareAvailable=result.optBoolean("h264")
      val cmd=result.optJSONObject("command")
      if(cmd!=null&&cmd.optString("id")!=last?.optString("id")&&running&&SecureLink.load(this)?.token==pairing.token){
       last=Policy.command(this,cmd);p.edit().putString("ack",last.toString()).commit()
@@ -85,13 +85,13 @@ class LinkService:Service(){
   }.also{it.start()}
   return START_STICKY
  }
- override fun onDestroy(){running=false;thread?.interrupt();state="Disconnected";stopNotice(this);super.onDestroy()}
+ override fun onDestroy(){running=false;thread?.interrupt();state="Disconnected";hardwareAvailable=false;stopNotice(this);super.onDestroy()}
 }
 class ShareService:Service(){
  companion object{@Volatile var sharing=false}
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null
  private var handlerThread:HandlerThread?=null;private var handler:Handler?=null
- private var width=0;private var height=0;private var lastFrame=0L;private var failures=0;private var resolution=720;private var quality=55;private var rotation=-1
+ private var width=0;private var height=0;private var lastFrame=0L;private var failures=0;private var resolution=720;private var quality=55;private var rotation=-1;private var hardwareRequested=false;private var encoder:HardwareCapture?=null
  override fun onBind(i:Intent?)=null
  override fun onStartCommand(i:Intent?,flags:Int,startId:Int):Int{
   if(i?.action=="stop"){stopSelf();return START_NOT_STICKY}
@@ -101,6 +101,7 @@ class ShareService:Service(){
   val notice=Notices.show(this,"share","Screen sharing active","Your screen is being shared with the paired computer.",ShareService::class.java)
   if(Build.VERSION.SDK_INT>=29)startForeground(11,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)else startForeground(11,notice)
   try{
+   hardwareRequested=i?.getBooleanExtra("hardware",false)==true&&LinkService.hardwareAvailable
    resolution=i?.getIntExtra("resolution",720)?.coerceIn(480,1080)?:720;quality=i?.getIntExtra("quality",55)?.coerceIn(20,90)?:55
    val metrics=screenMetrics()
    val scale=minOf(1.0,resolution.toDouble()/minOf(metrics.widthPixels,metrics.heightPixels))
@@ -108,9 +109,10 @@ class ShareService:Service(){
    handlerThread=HandlerThread("screen-stream").apply{start()};handler=Handler(handlerThread!!.looper)
    projection=(getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(Activity.RESULT_OK,data)
    projection!!.registerCallback(object:MediaProjection.Callback(){override fun onStop(){stopSelf()}},Handler(Looper.getMainLooper()))
-   reader=createReader()
+   val surface=captureSurface()
    sharing=true
-   display=projection!!.createVirtualDisplay("Family Control sharing",width,height,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader!!.surface,null,handler)
+   display=projection!!.createVirtualDisplay("Family Control sharing",width,height,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,surface,null,handler)
+   handler?.post(drainEncoder)
    rotation=screenRotation();handler?.postDelayed(orientationCheck,500)
   }catch(_:Exception){stopSelf()}
   return START_NOT_STICKY
@@ -119,6 +121,20 @@ class ShareService:Service(){
  private fun screenMetrics():DisplayMetrics=DisplayMetrics().also{(getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(it)}
  @Suppress("DEPRECATION")
  private fun screenRotation()=(getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
+ private fun captureSurface():android.view.Surface{
+  if(hardwareRequested){
+   try{width=(width/2)*2;height=(height/2)*2;encoder=HardwareCapture(this,width,height,quality);return encoder!!.surface}
+   catch(_:Exception){hardwareRequested=false;encoder=null}
+  }
+  reader=createReader();return reader!!.surface
+ }
+ private val drainEncoder=object:Runnable{override fun run(){
+  if(!sharing)return
+  try{encoder?.drain()}catch(_:Revoked){stopSelf();return}catch(_:Exception){
+   try{display?.setSurface(null);encoder?.close();encoder=null;hardwareRequested=false;reader=createReader();display?.setSurface(reader!!.surface)}catch(_:Exception){stopSelf();return}
+  }
+  handler?.postDelayed(this,30)
+ }}
  private fun createReader():ImageReader{
   val r=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2)
    r.setOnImageAvailableListener({source->
@@ -133,7 +149,7 @@ class ShareService:Service(){
      val bytes=ByteArrayOutputStream().use{crop!!.compress(Bitmap.CompressFormat.JPEG,quality,it);it.toByteArray()}
      val pairing=SecureLink.load(this)?:throw Revoked()
      SecureLink.post(pairing,"/frame",bytes,content="image/jpeg");failures=0
-    }catch(_:Revoked){stopSelf()}catch(_:Exception){failures++;if(failures>=5)stopSelf()}
+    }catch(_:Revoked){stopSelf()}catch(_:Exception){failures++;if(failures>=15)stopSelf()}
     finally{if(crop!==wide)crop?.recycle();wide?.recycle();img.close()}
    },handler)
 
@@ -145,9 +161,9 @@ class ShareService:Service(){
   try{val current=screenRotation();if(current!=rotation){
    rotation=current;val metrics=screenMetrics();val scale=minOf(1.0,resolution.toDouble()/minOf(metrics.widthPixels,metrics.heightPixels))
    width=(metrics.widthPixels*scale).toInt().coerceAtLeast(2);height=(metrics.heightPixels*scale).toInt().coerceAtLeast(2)
-   val old=reader;val next=createReader();display?.setSurface(null);display?.resize(width,height,metrics.densityDpi);reader=next;display?.setSurface(next.surface);old?.close()
+   display?.setSurface(null);encoder?.close();encoder=null;reader?.close();reader=null;val next=captureSurface();display?.resize(width,height,metrics.densityDpi);display?.setSurface(next)
   }}catch(_:Exception){stopSelf();return}
   handler?.postDelayed(this,500)
  }}
- override fun onDestroy(){sharing=false;handler?.removeCallbacks(orientationCheck);try{display?.release();reader?.close();projection?.stop()}catch(_:Exception){};handlerThread?.quitSafely();stopNotice(this);super.onDestroy()}
+ override fun onDestroy(){sharing=false;handler?.removeCallbacks(orientationCheck);handler?.removeCallbacks(drainEncoder);try{display?.release();encoder?.close();reader?.close();projection?.stop()}catch(_:Exception){};handlerThread?.quitSafely();stopNotice(this);super.onDestroy()}
 }

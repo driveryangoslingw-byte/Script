@@ -16,7 +16,7 @@ import android.widget.*
 import com.google.zxing.integration.android.IntentIntegrator
 
 class MainActivity:Activity(){
- private var resolution=720;private var quality=55
+ private var resolution=720;private var quality=55;private var hardware=false
  private lateinit var status:TextView;private lateinit var restrictions:TextView;private lateinit var panel:LinearLayout
  private val handler=Handler(Looper.getMainLooper())
  private val refresh=object:Runnable{override fun run(){update();handler.postDelayed(this,1500)}}
@@ -36,6 +36,7 @@ class MainActivity:Activity(){
   panel.addView(label("Screen resolution"))
   val sizes=Spinner(this);sizes.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("480p","720p","1080p"));sizes.setSelection(1);sizes.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{override fun onNothingSelected(p:android.widget.AdapterView<*>?){};override fun onItemSelected(p:android.widget.AdapterView<*>?,v:android.view.View?,position:Int,id:Long){resolution=listOf(480,720,1080)[position]}};panel.addView(sizes)
   val q=SeekBar(this);q.max=70;q.progress=35;q.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){};override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){quality=p+20}});panel.addView(label("JPEG quality"));panel.addView(q)
+  val hw=CheckBox(this);hw.text="Prefer hardware H.264 (requires FFmpeg on Windows)";hw.setOnCheckedChangeListener{_,checked->hardware=checked};panel.addView(hw)
   button("Start screen sharing"){require(SecureLink.load(this)!=null){"Pair the tablet first"};require(LinkService.state=="Connected"){"Connect to the parent computer first"}
    require(androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()){"Enable notifications before sharing"}
    startActivityForResult((getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).createScreenCaptureIntent(),100)
@@ -59,7 +60,7 @@ class MainActivity:Activity(){
  @Deprecated("Activity result compatibility")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
   super.onActivityResult(requestCode,resultCode,data)
-  if(requestCode==100){if(resultCode==RESULT_OK&&data!=null)startVisible(this,Intent(this,ShareService::class.java).putExtra("result",resultCode).putExtra("data",data).putExtra("resolution",resolution).putExtra("quality",quality));return}
+  if(requestCode==100){if(resultCode==RESULT_OK&&data!=null)startVisible(this,Intent(this,ShareService::class.java).putExtra("result",resultCode).putExtra("data",data).putExtra("resolution",resolution).putExtra("quality",quality).putExtra("hardware",hardware));return}
   val result=IntentIntegrator.parseActivityResult(requestCode,resultCode,data)?:return
   val raw=result.contents?:return
   try{
