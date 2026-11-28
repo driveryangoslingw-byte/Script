@@ -11,6 +11,7 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import androidx.work.*
 import org.json.JSONObject
