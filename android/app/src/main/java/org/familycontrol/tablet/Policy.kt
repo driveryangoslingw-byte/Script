@@ -87,6 +87,7 @@ object Policy {
   val id=cmd.getString("id")
   val ack=JSONObject().put("id",id)
   try{
+   require(SecureLink.load(c)!=null){"Pairing revoked"}
    when(cmd.getString("type")){
     "lock"->{require(active(c)){"Enable Device Admin first"};dpm(c).lockNow()}
     "stopShare"->c.stopService(Intent(c,ShareService::class.java))

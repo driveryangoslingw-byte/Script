@@ -11,6 +11,7 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import androidx.work.*
 import org.json.JSONObject
@@ -62,7 +63,7 @@ class LinkService:Service(){
      val result=JSONObject(String(SecureLink.post(pairing,"/poll",req.toString().toByteArray()),Charsets.UTF_8))
      state="Connected"
      val cmd=result.optJSONObject("command")
-     if(cmd!=null&&cmd.optString("id")!=last?.optString("id")){
+     if(cmd!=null&&cmd.optString("id")!=last?.optString("id")&&running&&SecureLink.load(this)?.token==pairing.token){
       last=Policy.command(this,cmd);p.edit().putString("ack",last.toString()).commit()
      }else if(cmd==null&&last!=null){last=null;p.edit().remove("ack").commit()}
     }catch(_:Revoked){
@@ -105,7 +106,7 @@ class ShareService:Service(){
      val plane=img.planes[0];val padded=plane.rowStride/plane.pixelStride
      wide=Bitmap.createBitmap(padded,height,Bitmap.Config.ARGB_8888);wide.copyPixelsFromBuffer(plane.buffer)
      crop=Bitmap.createBitmap(wide,0,0,width,height)
-     val bytes=ByteArrayOutputStream().use{crop.compress(Bitmap.CompressFormat.JPEG,55,it);it.toByteArray()}
+     val bytes=ByteArrayOutputStream().use{crop!!.compress(Bitmap.CompressFormat.JPEG,55,it);it.toByteArray()}
      val pairing=SecureLink.load(this)?:throw Revoked()
      SecureLink.post(pairing,"/frame",bytes,content="image/jpeg");failures=0
     }catch(_:Revoked){stopSelf()}catch(_:Exception){failures++;if(failures>=5)stopSelf()}
