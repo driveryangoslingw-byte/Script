@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "gamblercraft",
+  "version": "1.0.0",
+  "name": "Gambler Craft",
+  "description": "Roll magical dice and discover unexpected rewards and challenges.",
+  "authors": [
+    "MusicUndFilm"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "musicundfilm.gamblercraft.GamblerCraft"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.11",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

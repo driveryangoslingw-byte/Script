@@ -1,0 +1,28 @@
+name: Build Gambler Craft
+on:
+  push:
+    branches: [gambler-craft]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gambler-craft
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle --no-daemon build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gambler-craft-1.0.0
+          path: gambler-craft/build/libs/gambler-craft-1.0.0.jar
+          if-no-files-found: error
